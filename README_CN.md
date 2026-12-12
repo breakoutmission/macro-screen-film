@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./media/logo.png" alt="macro-screen-film logo" width="120" />
+
 # macro-screen-film
 
 把任意命令行、产品界面或一句话想法，变成像真相机贴着屏幕微距拍出来的电影感短片——纯代码渲染，不用 AE，也不用真拿相机去拍。
@@ -115,6 +117,8 @@ macro-screen-film/
 ├── README.md
 ├── README_CN.md
 ├── media/
+│   ├── logo.png                      # 项目 Logo（1024×1024 透明底 PNG）
+│   ├── logo.svg                      # 矢量 Logo 源文件
 │   ├── demo-promo.webp               # 综合宣传片动图
 │   └── demo-cli.webp                 # 命令行模式动图
 ├── assets/

@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./media/logo.png" alt="macro-screen-film logo" width="120" />
+
 # macro-screen-film
 
 Turn any terminal command, app UI, or idea into a macro screen video — shot like a real camera close-up of a matte Retina display, rendered purely in code.
@@ -115,6 +117,8 @@ macro-screen-film/
 ├── README.md
 ├── README_CN.md
 ├── media/
+│   ├── logo.png                      # Project logo (1024x1024 transparent PNG)
+│   ├── logo.svg                      # Vector logo source
 │   ├── demo-promo.webp               # Showcase preview
 │   └── demo-cli.webp                 # Terminal mode preview
 ├── assets/
