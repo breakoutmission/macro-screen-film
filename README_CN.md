@@ -69,14 +69,19 @@ git clone https://github.com/breakoutmission/macro-screen-film.git .agents/skill
 - **Python 3** + `numpy` / `scipy` *(可选，只在需要生成内置合成音效时用到)*
 
 ```bash
-# 1. 先出 3x3 缩略图和 1:1 像素特写裁剪图，检查构图和颗粒感是否到位
-node scripts/render.mjs --dir path/to/project --contact-sheet
+# 1. 单帧秒出检查，或生成带时间戳的预览网格与 1:1 像素特写裁剪图
+node scripts/render.mjs --dir path/to/project --shot 0.25,9.40 --require-hdr
+node scripts/render.mjs --dir path/to/project --contact-sheet --require-hdr
 
-# 2. 按 beats.json 自动合成打字声、滴答声和回车音效（响度标准化到 -14 LUFS）
+# 2A. 极简命令行短片：按 beats.json 自动合成打字声、滴答声和回车音效（-14 LUFS）
 python scripts/synthesize_audio.py --dir path/to/project
 
-# 3. 渲染导出最终 H.264 + AAC 编码的 MP4 成片
-node scripts/render.mjs --dir path/to/project --out path/to/project/output.mp4
+# 2B. 或带背景音乐宣传片：分析 BGM 节拍/吵度，并做三轨呼吸混音（BGM + 音效 + 暗室白噪音）
+python scripts/analyze_bgm.py --input path/to/bgm.mp3 --duration 30 --fps 30 --out-wav path/to/project/bgm_aligned.wav --write-beats path/to/project/beats.json
+python scripts/mix_stems.py --dir path/to/project
+
+# 3. 流式管道直出最终 H.264 + AAC 编码的 MP4 成片（默认 web 档位限速 24M；可选 --profile master）
+node scripts/render.mjs --dir path/to/project --out path/to/project/output.mp4 --profile web --require-hdr
 ```
 
 <details>
@@ -86,24 +91,27 @@ node scripts/render.mjs --dir path/to/project --out path/to/project/output.mp4
 
 | 预设名 | 视觉特点 | 适合场景 |
 | :--- | :--- | :--- |
-| `studio_glass` *(默认)* | 清晰的矩形 Retina R\|G\|B 子像素条纹、柔和顶部光池、随 3D 空间移动的细腻磨砂颗粒、柔和的高光滚降与胶片颗粒 | 硬件质感产品演示、命令行短片、干净的 UI 展示 |
+| `studio_glass` *(默认)* | 清晰的矩形 Retina R\|G\|B 子像素条纹、可移动顶部光池、解耦的 3D 磨砂微纹、柔和的高光滚降与匹配 `fps` 的精细颗粒 | 硬件质感产品演示、命令行短片、深色 UI 展示 |
+| `studio_glass_light` | 专为浅色界面标定的低曝光（`138`）与克制溢光（`0.12`）预设，白底卡片锐利通透不过曝 | 白底文档、浅色界面、高对比产品卡片 |
+| `impact_strobe` | 浅景深低模糊（`dof 16`）反白冲击帧预设，适合踩着鼓点做 2–3 帧瞬切 | 高节奏宣言片与转场闪切 |
 | `classic_ae` | 圆角胶囊形子像素、镜头桶形畸变、色散、镜头微尘与高对比度 ACES 胶片色调 | 经典 AE 风格的屏幕微距混剪 |
 | `hybrid_cinematic` | Retina 矩形子像素搭配轻微色散、边缘辉光与 ACES 胶片色调 | 深色电影感预告片、多元素混剪 |
 
 ### 底层实现亮点
 
-- **线性空间 `RGBA16F` HDR 管线**（不支持浮点缓冲时自动回退 `RGBA8`）：亮部光标与高亮元素先在线性空间自然溢光，再做色调映射
+- **线性空间 `RGBA16F` HDR 管线**（支持 `--require-hdr` 硬门禁，不支持浮点缓冲时自动回退 `RGBA8`）：亮部光标与高亮元素先在线性空间自然溢光，再做色调映射
 - **256 采样黄金角螺旋景深（DOF）**：固定空间相位分布，帧间零闪烁
-- **零串扰 R\|G\|B 子像素矩阵**：带黑色像素格栅，并根据镜头距离自动淡出摩尔纹
+- **零串扰 R\|G\|B 子像素矩阵 + 扫光显尘**：带黑色像素格栅、解耦的 3D 磨砂纳米纹理、匹配 `24/30fps` 的胶片颗粒，以及 `lightPoolX/Y` 扫过时物理提亮的玻璃微尘
+- **3D 投影切字预警 & 流式管道压制**：内置 `projectUvToNdc` / `checkUvRect` 在 `--shot` / `--contact-sheet` 阶段直接查出斜角裁边，全片渲染直接通过管道喂给 FFmpeg（`--profile web|master`）
 - **纯确定性 `window.seek(t)` 渲染契约**：禁用 CSS 过渡动画、定时器和 `Math.random()`，每一帧都可复现
-- **内置离线 `JetBrains Mono` 可变字体**：断网也能正常渲染终端字效
-- **成片级音量标准**：FFmpeg 双遍 `loudnorm` 自动对齐 `-14 LUFS`
+- **内置离线 `JetBrains Mono` 可变字体**：默认开启严格字体加载门禁，断网也能可靠渲染
+- **真节拍卡点与三轨呼吸混音**：`analyze_bgm.py`（BPM 测算、`2.8–7.5 kHz` 吵度预警、整数拍收尾无缝拼接、逐帧 `beatEnergy`）搭配 `mix_stems.py`（暖声 EQ、暗室白噪音底噪、Peak-only 限幅保 `LRA`），稳定对齐 `-14 ~ -15.5 LUFS`
 
 ### 仓库结构
 
 ```text
 macro-screen-film/
-├── SKILL.md                          # Agent 执行流程与 6 维质检标准
+├── SKILL.md                          # Agent 执行流程与 7 维质检标准
 ├── README.md
 ├── README_CN.md
 ├── media/
@@ -114,11 +122,13 @@ macro-screen-film/
 │   ├── fonts/jetbrains-mono-var.woff2
 │   └── templates/terminal-film.html  # 开箱即用的终端打字模板
 ├── scripts/
-│   ├── render.mjs                    # 无头浏览器逐帧抓取 + FFmpeg 压制 MP4
-│   └── synthesize_audio.py           # 按节拍自动合成机械键盘与环境音效
+│   ├── render.mjs                    # 管道直出渲染、--shot 快拍与 MP4 导出
+│   ├── synthesize_audio.py           # 按节拍自动合成机械键盘与环境音效
+│   ├── analyze_bgm.py                # BGM 测拍、高频吵度预警、拼接与 beatEnergy
+│   └── mix_stems.py                  # 三轨呼吸混音（BGM + 音效 + 暗室白噪音）
 └── references/
     ├── optical-presets.md            # 预设参数矩阵
-    └── framing-and-qa.md             # 运镜规范与 6 维评分表
+    └── framing-and-qa.md             # 运镜规范与 7 维评分表
 ```
 
 </details>

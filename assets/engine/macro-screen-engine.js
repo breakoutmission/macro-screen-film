@@ -38,11 +38,15 @@
     "uniform vec3 uColorTint;",
     "uniform float uFlatMix;",
     "uniform float uTime;",
+    "uniform float uFrameSeed;",
     "uniform float uHdrPack;",
     "uniform int uSubpixelStyle;",
     "uniform float uLightPoolStrength;",
+    "uniform vec2 uLightPoolPos;",
+    "uniform float uLightPoolSigma;",
     "uniform float uRimStrength;",
     "uniform float uSurfaceStrength;",
+    "uniform float uMatteGrain;",
     "",
     "vec3 srgbToLinear(vec3 c) {",
     "  return pow(max(c, vec3(0.0)), vec3(2.2));",
@@ -207,6 +211,9 @@
     "  float inScreen = 1.0 - smoothstep(-aaEdge, aaEdge, sdScreen);",
     "  vec3 bezelBg = vec3(0.0018, 0.0022, 0.0030) * (1.0 - inScreen);",
     "",
+    "  float sigma = max(uLightPoolSigma, 0.08);",
+    "  float pool = exp(-dot(uvG - uLightPoolPos, uvG - uLightPoolPos) / (2.0 * sigma * sigma));",
+    "",
     "  float tDepth = tHitG;",
     "  if (uSurfaceStrength > 0.001 && inScreen < 0.999 && rdG.z < -0.0005) {",
     "    float tSurf = (-0.025 - uCamPos.z) / rdG.z;",
@@ -217,7 +224,7 @@
     "      float shadow = smoothstep(-0.015, 0.12, sdShadow);",
     "      float sdContact = sdRoundBox(surfHit.xy, boxHalf, max(cornerR, 0.018));",
     "      float contact = smoothstep(-0.004, 0.032, sdContact);",
-    "      vec2 lightWorld = vec2(-0.18, 0.18 / max(0.25, uSrcAspect));",
+    "      vec2 lightWorld = vec2(uLightPoolPos.x - 0.5, (uLightPoolPos.y - 0.5) / max(0.25, uSrcAspect));",
     "      float surfPool = exp(-dot(surfHit.xy - lightWorld, surfHit.xy - lightWorld) * 1.45);",
     "      vec3 deskCol = vec3(0.015, 0.017, 0.022) * (0.28 + 1.45 * surfPool) * mix(0.06, 1.0, shadow * contact);",
     "      bezelBg = mix(bezelBg, deskCol * (1.0 - inScreen), clamp(uSurfaceStrength, 0.0, 1.0));",
@@ -232,22 +239,29 @@
     "  vec3 hdr = lcdColor * expGain * linearTint + bezelBg;",
     "",
     "  if (inScreen > 0.001 && uLightPoolStrength > 0.001) {",
-    "    vec2 poolCenter = vec2(0.32, 0.68);",
-    "    float sigma = 0.44;",
-    "    float pool = exp(-dot(uvG - poolCenter, uvG - poolCenter) / (2.0 * sigma * sigma));",
     "    float poolStr = clamp(uLightPoolStrength, 0.0, 1.5);",
     "    hdr *= mix(1.0, mix(0.86, 1.12, pool), clamp(poolStr, 0.0, 1.0));",
     "    hdr += vec3(0.018, 0.017, 0.015) * pool * poolStr * inScreen;",
-    "    vec2 microCoord = floor(uvG * gridSize * 2.5);",
-    "    float nMatte = (hash12(microCoord) + hash12(microCoord + 19.7) - 1.0);",
-    "    float matteMask = smoothstep(0.18, 0.55, max(fw.x * 1.8, fw.y));",
-    "    hdr += vec3(nMatte) * (0.0045 + 0.0055 * pool) * matteMask * inScreen;",
+    "  }",
+    "",
+    "  if (inScreen > 0.001 && uMatteGrain > 0.001) {",
+    "    vec2 micro1 = floor(uvG * gridSize * 2.4);",
+    "    vec2 micro2 = floor(uvG * gridSize * 4.8);",
+    "    float n1 = hash12(micro1) + hash12(micro1 + 19.7) - 1.0;",
+    "    float n2 = hash12(micro2 + 73.1) + hash12(micro2 + 131.3) - 1.0;",
+    "    float nMatte = n1 * 0.65 + n2 * 0.35;",
+    "    float matteMask = smoothstep(0.14, 0.52, max(fw.x * 1.8, fw.y));",
+    "    float matteAmp = (0.0075 + 0.0085 * pool) * clamp(uMatteGrain, 0.0, 3.0);",
+    "    hdr = max(vec3(0.0), hdr + vec3(nMatte) * matteAmp * matteMask * inScreen);",
     "  }",
     "",
     "  if (inScreen > 0.001 && uDustStrength > 0.1) {",
     "    float speck = dustField(clamp(uvG, 0.0, 1.0), uDustDensity);",
-    "    float dustAmt = speck * (uDustStrength / 100.0) * 0.28 * inScreen;",
-    "    hdr = mix(hdr, vec3(0.26, 0.29, 0.36), dustAmt);",
+    "    float poolGlow = pool * clamp(uLightPoolStrength, 0.0, 1.5);",
+    "    float dustLit = 0.55 + 1.35 * poolGlow;",
+    "    float dustAmt = clamp(speck * (uDustStrength / 100.0) * 0.34 * dustLit, 0.0, 0.85) * inScreen;",
+    "    vec3 dustCol = mix(vec3(0.24, 0.27, 0.34), vec3(0.68, 0.72, 0.82), clamp(poolGlow, 0.0, 1.0));",
+    "    hdr = mix(hdr, dustCol, dustAmt);",
     "  }",
     "",
     "  float fresnel3 = pow(1.0 - clamp(abs(rdG.z), 0.0, 1.0), 3.2);",
@@ -257,7 +271,8 @@
     "    float fresnel4 = pow(1.0 - clamp(abs(rdG.z), 0.0, 1.0), 4.0);",
     "    hdr += vec3(0.016, 0.017, 0.020) * fresnel4 * uRimStrength * inScreen;",
     "    float rimBand = exp(-pow(abs(sdScreen + 0.0018) / 0.0022, 2.0)) * inScreen;",
-    "    vec2 lightDir2D = normalize(vec2(-0.35, 0.55));",
+    "    vec2 poolOff = uLightPoolPos - vec2(0.5, 0.5);",
+    "    vec2 lightDir2D = (length(poolOff) > 0.02) ? normalize(poolOff) : normalize(vec2(-0.35, 0.55));",
     "    vec2 boxDir = normalize(hitG.xy + vec2(1e-5));",
     "    float keyBias = 0.55 + 0.45 * max(dot(boxDir, lightDir2D), -0.2);",
     "    hdr += vec3(0.088, 0.095, 0.110) * rimBand * keyBias * (0.45 + 0.55 * fresnel4) * uRimStrength;",
@@ -426,6 +441,7 @@
     "uniform float uGlowIntensity;",
     "uniform float uVignette;",
     "uniform float uTime;",
+    "uniform float uFrameSeed;",
     "uniform float uHdrPack;",
     "uniform float uFlatMix;",
     "uniform int uTonemapMode;",
@@ -480,9 +496,8 @@
     "  float vig = 1.0 - smoothstep(0.16, 0.62, r2) * (clamp(uVignette, 0.0, 100.0) / 100.0) * 0.55;",
     "  srgb *= vig;",
     "",
-    "  float frameSeed = floor(uTime * 30.0 + 0.5);",
-    "  vec2 gp = gl_FragCoord.xy + vec2(frameSeed * 17.31, frameSeed * 43.17);",
-    "  float g1 = ditherHash(gp);",
+    "  vec2 gp = gl_FragCoord.xy + vec2(uFrameSeed * 17.31, uFrameSeed * 43.17);",
+    "  float g1 = ditherHash(gp);",,
     "  float g2 = ditherHash(gp + vec2(127.1, 311.7));",
     "  float triGrain = (g1 + g2 - 1.0);",
     "  float lumaSrgb = dot(srgb, vec3(0.2126, 0.7152, 0.0722));",
@@ -492,6 +507,131 @@
     "  outColor = vec4(clamp(srgb + grainSig + dither, 0.0, 1.0), 1.0);",
     "}"
   ].join("\n");
+
+  var PRESETS = {
+    studio_glass: {
+      subpixelStyle: 1,
+      dofSamples: 256,
+      tonemapMode: 1,
+      pixelDensity: 540,
+      distortion: 0,
+      aberration: 0,
+      extraRadialBlur: 0,
+      dustStrength: 0,
+      sharpen: 0,
+      exposure: 228,
+      lightPoolStrength: 1.0,
+      lightPoolX: 0.32,
+      lightPoolY: 0.32,
+      lightPoolSigma: 0.44,
+      rimStrength: 1.0,
+      surfaceStrength: 1.0,
+      matteGrainStrength: 1.25,
+      filmGrain: 0.026,
+      glowIntensity: 0.32,
+      glowThreshold: 0.36,
+      vignette: 58
+    },
+    studio_glass_light: {
+      subpixelStyle: 1,
+      dofSamples: 256,
+      tonemapMode: 1,
+      pixelDensity: 540,
+      distortion: 0,
+      aberration: 0,
+      extraRadialBlur: 0,
+      dustStrength: 0,
+      sharpen: 0,
+      exposure: 138,
+      lightPoolStrength: 0.85,
+      lightPoolX: 0.32,
+      lightPoolY: 0.32,
+      lightPoolSigma: 0.48,
+      rimStrength: 0.9,
+      surfaceStrength: 1.0,
+      matteGrainStrength: 1.15,
+      filmGrain: 0.022,
+      glowIntensity: 0.12,
+      glowThreshold: 0.62,
+      vignette: 46,
+      dof: 40,
+      baseBlur: 30
+    },
+    impact_strobe: {
+      subpixelStyle: 1,
+      dofSamples: 128,
+      tonemapMode: 1,
+      pixelDensity: 540,
+      distortion: 0,
+      aberration: 0,
+      extraRadialBlur: 0,
+      dustStrength: 0,
+      sharpen: 0,
+      exposure: 144,
+      lightPoolStrength: 0.65,
+      rimStrength: 0.7,
+      surfaceStrength: 1.0,
+      matteGrainStrength: 0.8,
+      filmGrain: 0.028,
+      glowIntensity: 0.14,
+      glowThreshold: 0.58,
+      vignette: 40,
+      dof: 16,
+      baseBlur: 10
+    },
+    classic_ae: {
+      subpixelStyle: 0,
+      dofSamples: 128,
+      tonemapMode: 0,
+      pixelDensity: 720,
+      distortion: -20,
+      aberration: 34,
+      extraRadialBlur: 6,
+      dustStrength: 26,
+      sharpen: 34,
+      exposure: 228,
+      lightPoolStrength: 0.0,
+      rimStrength: 0.0,
+      surfaceStrength: 0.0,
+      matteGrainStrength: 0.0,
+      filmGrain: 0.014,
+      glowIntensity: 0.34,
+      glowThreshold: 0.36,
+      vignette: 82
+    },
+    hybrid_cinematic: {
+      subpixelStyle: 1,
+      dofSamples: 256,
+      tonemapMode: 0,
+      pixelDensity: 600,
+      distortion: -6,
+      aberration: 12,
+      extraRadialBlur: 2,
+      dustStrength: 12,
+      sharpen: 16,
+      exposure: 224,
+      lightPoolStrength: 0.85,
+      rimStrength: 0.85,
+      surfaceStrength: 0.85,
+      matteGrainStrength: 1.0,
+      filmGrain: 0.024,
+      glowIntensity: 0.32,
+      glowThreshold: 0.35,
+      vignette: 68
+    }
+  };
+
+  function resolveParams(params) {
+    var raw = params || {};
+    if (raw.preset && PRESETS[raw.preset]) {
+      return Object.assign({}, PRESETS[raw.preset], raw);
+    }
+    return raw;
+  }
+
+  function getPreset(name, overrides) {
+    return Object.assign({}, PRESETS[name] || PRESETS.studio_glass, overrides || {});
+  }
 
   var state = {
     initialized: false,
@@ -816,6 +956,109 @@
     drawQuad(gl, blurP, dstFbo);
   }
 
+  function projectUvToNdc(uvX, uvY, params, srcAspect, outAspect) {
+    var p = resolveParams(params);
+    var sAspect = Math.max(0.25, srcAspect != null ? srcAspect : (4 / 3));
+    var oAspect = Math.max(0.25, outAspect != null ? outAspect : (4 / 3));
+    var cam = buildCamera(p, sAspect, oAspect);
+
+    var P = [uvX - 0.5, (0.5 - uvY) / sAspect, 0];
+    var V = [P[0] - cam.camPos[0], P[1] - cam.camPos[1], P[2] - cam.camPos[2]];
+    var rx = dot3(V, cam.camRight);
+    var ry = dot3(V, cam.camUp);
+    var rz = dot3(V, cam.camFwd);
+
+    if (rz <= 1e-5) {
+      return { visible: false, inFrame: false, screenX: NaN, screenY: NaN, ndcX: NaN, ndcY: NaN, depth: rz };
+    }
+
+    var pdx = (rx / rz) * cam.focalLen;
+    var pdy = (ry / rz) * cam.focalLen;
+    var kBase = (p.distortion != null ? p.distortion : 0) * 0.0048;
+
+    var px = pdx;
+    var py = pdy;
+    if (Math.abs(kBase) > 1e-7) {
+      var rd = Math.hypot(pdx, pdy);
+      if (rd > 1e-8) {
+        var r = rd;
+        for (var iter = 0; iter < 6; iter++) {
+          var f = r * (1 + kBase * r * r) - rd;
+          var df = 1 + 3 * kBase * r * r;
+          if (Math.abs(df) < 1e-6) break;
+          r = Math.max(0, r - f / df);
+        }
+        var scale = r / rd;
+        px = pdx * scale;
+        py = pdy * scale;
+      }
+    }
+
+    var screenX = px / oAspect + 0.5;
+    var screenY = 0.5 - py;
+    var ndcX = screenX * 2 - 1;
+    var ndcY = 1 - screenY * 2;
+    var inFrame = screenX >= 0 && screenX <= 1 && screenY >= 0 && screenY <= 1;
+
+    return {
+      visible: true,
+      inFrame: inFrame,
+      screenX: screenX,
+      screenY: screenY,
+      ndcX: ndcX,
+      ndcY: ndcY,
+      depth: rz
+    };
+  }
+
+  function checkUvRect(rect, params, srcAspect, outAspect, margin) {
+    var r = rect || {};
+    var x0 = r.x0 != null ? r.x0 : (r.uvX != null ? r.uvX : 0);
+    var y0 = r.y0 != null ? r.y0 : (r.uvY != null ? r.uvY : 0);
+    var x1 = r.x1 != null ? r.x1 : (x0 + (r.uvW != null ? r.uvW : 0));
+    var y1 = r.y1 != null ? r.y1 : (y0 + (r.uvH != null ? r.uvH : 0));
+    var m = margin != null ? margin : 0.03;
+
+    var xm = (x0 + x1) * 0.5;
+    var ym = (y0 + y1) * 0.5;
+    var pts = [
+      [x0, y0], [xm, y0], [x1, y0],
+      [x0, ym], [x1, ym],
+      [x0, y1], [xm, y1], [x1, y1]
+    ];
+
+    var allVisible = true;
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (var i = 0; i < pts.length; i++) {
+      var proj = projectUvToNdc(pts[i][0], pts[i][1], params, srcAspect, outAspect);
+      if (!proj.visible) {
+        allVisible = false;
+      } else {
+        if (proj.screenX < minX) minX = proj.screenX;
+        if (proj.screenX > maxX) maxX = proj.screenX;
+        if (proj.screenY < minY) minY = proj.screenY;
+        if (proj.screenY > maxY) maxY = proj.screenY;
+      }
+    }
+
+    var clipped = !allVisible || minX < 0 || maxX > 1 || minY < 0 || maxY > 1;
+    var inSafeFrame = allVisible && minX >= m && maxX <= 1 - m && minY >= m && maxY <= 1 - m;
+
+    return {
+      allVisible: allVisible,
+      clipped: clipped,
+      inSafeFrame: inSafeFrame,
+      margin: m,
+      bounds: { minX: minX, maxX: maxX, minY: minY, maxY: maxY },
+      overflow: {
+        left: allVisible ? Math.max(0, m - minX) : 1,
+        right: allVisible ? Math.max(0, maxX - (1 - m)) : 1,
+        top: allVisible ? Math.max(0, m - minY) : 1,
+        bottom: allVisible ? Math.max(0, maxY - (1 - m)) : 1
+      }
+    };
+  }
+
   function renderTo(targetCanvas, sourceCanvasOrImg, params) {
     if (!targetCanvas || !sourceCanvasOrImg) return;
     var outW = Math.max(16, targetCanvas.width || 1600);
@@ -827,7 +1070,7 @@
     }
 
     var gl = state.gl;
-    var p = params || {};
+    var p = resolveParams(params);
     var outAspect = outW / outH;
     var srcW = sourceCanvasOrImg.naturalWidth || sourceCanvasOrImg.videoWidth || sourceCanvasOrImg.width || 2048;
     var srcH = sourceCanvasOrImg.naturalHeight || sourceCanvasOrImg.videoHeight || sourceCanvasOrImg.height || 1536;
@@ -844,6 +1087,14 @@
     var tint = p.colorTint ? parseColorTint(p.colorTint) : [1, 1, 1];
     var hdrPack = state.hdrFloat ? 1.0 : 0.25;
     var flatMix = p.flatMix != null ? p.flatMix : 0;
+    var lpStr = p.lightPoolStrength != null ? p.lightPoolStrength : 1.0;
+    var lpX = p.lightPoolX != null ? p.lightPoolX : 0.32;
+    var lpY = p.lightPoolY != null ? p.lightPoolY : 0.32;
+    var lpSigma = Math.max(0.08, p.lightPoolSigma != null ? p.lightPoolSigma : 0.44);
+    var matteGrain = p.matteGrainStrength != null ? p.matteGrainStrength : (lpStr === 0 ? 0.0 : 1.25);
+    var fpsVal = (p.fps != null && p.fps > 0) ? p.fps : 30;
+    var timeVal = p.time != null ? p.time : 0;
+    var frameSeed = (p.frameIndex != null) ? Math.round(p.frameIndex) : Math.floor(timeVal * fpsVal + 0.5);
 
     var sp = state.progs.screen;
     gl.useProgram(sp.prog);
@@ -867,12 +1118,15 @@
     gl.uniform1f(sp.u.uExposure, p.exposure != null ? p.exposure : 228);
     gl.uniform3fv(sp.u.uColorTint, tint);
     gl.uniform1f(sp.u.uFlatMix, flatMix);
-    gl.uniform1f(sp.u.uTime, p.time != null ? p.time : 0);
+    gl.uniform1f(sp.u.uTime, timeVal);
     gl.uniform1f(sp.u.uHdrPack, hdrPack);
     gl.uniform1i(sp.u.uSubpixelStyle, p.subpixelStyle != null ? p.subpixelStyle : 1);
-    gl.uniform1f(sp.u.uLightPoolStrength, p.lightPoolStrength != null ? p.lightPoolStrength : 1.0);
+    gl.uniform1f(sp.u.uLightPoolStrength, lpStr);
+    gl.uniform2f(sp.u.uLightPoolPos, lpX, 1.0 - lpY);
+    gl.uniform1f(sp.u.uLightPoolSigma, lpSigma);
     gl.uniform1f(sp.u.uRimStrength, p.rimStrength != null ? p.rimStrength : 1.0);
     gl.uniform1f(sp.u.uSurfaceStrength, p.surfaceStrength != null ? p.surfaceStrength : 1.0);
+    gl.uniform1f(sp.u.uMatteGrain, matteGrain);
     drawQuad(gl, sp, state.fbos.screen);
 
     var dp = state.progs.dof;
@@ -928,11 +1182,12 @@
 
     gl.uniform1f(cp.u.uGlowIntensity, glow);
     gl.uniform1f(cp.u.uVignette, p.vignette != null ? p.vignette : 58);
-    gl.uniform1f(cp.u.uTime, p.time != null ? p.time : 0);
+    gl.uniform1f(cp.u.uTime, timeVal);
+    gl.uniform1f(cp.u.uFrameSeed, frameSeed);
     gl.uniform1f(cp.u.uHdrPack, hdrPack);
     gl.uniform1f(cp.u.uFlatMix, flatMix);
     gl.uniform1i(cp.u.uTonemapMode, p.tonemapMode != null ? p.tonemapMode : 1);
-    gl.uniform1f(cp.u.uFilmGrain, p.filmGrain != null ? p.filmGrain : 0.048);
+    gl.uniform1f(cp.u.uFilmGrain, p.filmGrain != null ? p.filmGrain : 0.026);
     drawQuad(gl, cp, null);
 
     gl.bindVertexArray(null);
@@ -967,6 +1222,10 @@
   });
 
   var api = {
+    PRESETS: PRESETS,
+    getPreset: getPreset,
+    projectUvToNdc: projectUvToNdc,
+    checkUvRect: checkUvRect,
     renderTo: renderTo,
     registerRefresh: registerRefresh,
     getCapabilities: getCapabilities

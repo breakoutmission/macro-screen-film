@@ -69,14 +69,19 @@ If you want to run or customize renders directly from the terminal, you'll need:
 - **Python 3** with `numpy` and `scipy` *(optional, only needed for built-in synthesized SFX)*
 
 ```bash
-# 1. Render a 3x3 preview sheet + 1:1 close-up crops to check pixels and framing first
-node scripts/render.mjs --dir path/to/project --contact-sheet
+# 1. Fast single-frame check or labeled contact sheet + 1:1 close-up crops
+node scripts/render.mjs --dir path/to/project --shot 0.25,9.40 --require-hdr
+node scripts/render.mjs --dir path/to/project --contact-sheet --require-hdr
 
-# 2. Generate keystroke, tick, and Enter sound effects matched to beats.json (-14 LUFS)
+# 2A. Standalone synth SFX for minimalist CLI films (-14 LUFS)
 python scripts/synthesize_audio.py --dir path/to/project
 
-# 3. Render the final H.264 + AAC MP4 video
-node scripts/render.mjs --dir path/to/project --out path/to/project/output.mp4
+# 2B. Or analyze BGM beats/harshness and mix 3 breathing stems (BGM + SFX + room tone)
+python scripts/analyze_bgm.py --input path/to/bgm.mp3 --duration 30 --fps 30 --out-wav path/to/project/bgm_aligned.wav --write-beats path/to/project/beats.json
+python scripts/mix_stems.py --dir path/to/project
+
+# 3. Piped H.264 + AAC MP4 encode (default web profile: CRF 16, maxrate 24M; or --profile master)
+node scripts/render.mjs --dir path/to/project --out path/to/project/output.mp4 --profile web --require-hdr
 ```
 
 <details>
@@ -86,18 +91,21 @@ node scripts/render.mjs --dir path/to/project --out path/to/project/output.mp4
 
 | Preset | Look &amp; Feel | Best For |
 | :--- | :--- | :--- |
-| `studio_glass` *(default)* | Crisp rectangular Retina R\|G\|B stripes, overhead light pool, subtle 3D-locked matte glass texture, soft-shoulder highlight roll-off, and fine film grain | Hardware product demos, CLI films, clean UI showcases |
+| `studio_glass` *(default)* | Crisp rectangular Retina R\|G\|B stripes, movable overhead light pool, decoupled 3D matte glass texture, soft-shoulder highlight roll-off, and fine `fps`-accurate film grain | Hardware product demos, CLI films, clean dark UI showcases |
+| `studio_glass_light` | Calibrated low-exposure (`138`) + restrained glow (`0.12`) Retina glass pipeline that keeps white/cream cards crisp without highlight clipping | Light-mode documents, white dashboards, bright UI cards |
+| `impact_strobe` | Punchy shallow-blur (`dof 16`) flash preset for 2–3 frame inverted strobe cuts synced to drum accents | High-energy manifesto cuts and beat transitions |
 | `classic_ae` | Rounded capsule subpixels, lens barrel distortion, chromatic aberration, dust specks, and punchy ACES filmic contrast | Stylized AE-inspired macro reels |
 | `hybrid_cinematic` | Retina rectangular subpixels paired with mild lens aberration, subtle edge glow, and ACES filmic contrast | Dark cinematic trailers and mixed-media teasers |
 
 ### Technical Highlights
 
-- **Linear-light `RGBA16F` HDR pipeline** (with automatic `RGBA8` fallback) so bright cursors and UI accents bloom naturally before tone mapping
+- **Linear-light `RGBA16F` HDR pipeline** (with automatic `RGBA8` fallback and `--require-hdr` preflight gate) so bright cursors and UI accents bloom naturally before tone mapping
 - **256-tap golden-angle spiral DOF** with deterministic spatial phase (zero frame-to-frame shimmer)
-- **Zero-crosstalk R\|G\|B subpixel mask** with black matrix grid and automatic distance-based anti-shimmer fade
+- **Zero-crosstalk R\|G\|B subpixel mask** with black matrix grid, decoupled 3D UV-locked matte nano-texture, `fps`-accurate sensor grain (`24/30fps`), and movable `lightPoolX/Y` sweep-lit glass dust
+- **3D projection QA & piped export**: `projectUvToNdc` / `checkUvRect` catch tilted 3D edge clipping during `--shot` / `--contact-sheet`, while full renders stream PNGs directly into FFmpeg (`--profile web|master`)
 - **Pure `window.seek(t)` render contract**: deterministic frame painting with zero CSS transitions, timers, or `Math.random()`
-- **Offline `JetBrains Mono` variable font** bundled locally so renders work without internet access
-- **Broadcast-ready audio**: FFmpeg two-pass `loudnorm` targeting `-14 LUFS`
+- **Offline `JetBrains Mono` variable font** bundled locally with strict font preflight so renders never silently fall back
+- **Beat-locked audio & breathing 3-stem mix**: `analyze_bgm.py` (BPM, `2.8–7.5 kHz` harshness audit, integer-beat ending splice, per-frame `beatEnergy`) + `mix_stems.py` (warm EQ, studio room tone, peak-only limiter preserving `LRA`) targeting `-14 to -15.5 LUFS`
 
 ### Repository Layout
 
@@ -114,11 +122,13 @@ macro-screen-film/
 │   ├── fonts/jetbrains-mono-var.woff2
 │   └── templates/terminal-film.html  # Ready-to-use CLI typing template
 ├── scripts/
-│   ├── render.mjs                    # Headless frame capture + FFmpeg MP4 export
-│   └── synthesize_audio.py           # Beat-synced mechanical SFX generator
+│   ├── render.mjs                    # Piped headless render, --shot QA & MP4 export
+│   ├── synthesize_audio.py           # Beat-synced mechanical SFX generator
+│   ├── analyze_bgm.py                # BGM BPM, harshness audit, splice & beatEnergy
+│   └── mix_stems.py                  # Breathing 3-stem mixer (BGM + SFX + room tone)
 └── references/
     ├── optical-presets.md            # Preset tuning matrix
-    └── framing-and-qa.md             # Camera choreography & 6-point QA rubric
+    └── framing-and-qa.md             # Camera choreography & 7-point QA rubric
 ```
 
 </details>

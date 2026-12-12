@@ -324,7 +324,13 @@
         return {
           cursorUvX: clamp(cursorX / SRC_W, 0.1, 0.9),
           endUvX: clamp((textX + Math.max(1, keys.length) * adv) / SRC_W, 0.25, 0.85),
-          pulseBoost: ts.pulseBoost
+          pulseBoost: ts.pulseBoost,
+          promptUvRect: {
+            x0: clamp((promptX - 24) / SRC_W, 0.02, 0.95),
+            y0: clamp((heroY - 125) / SRC_H, 0.02, 0.95),
+            x1: clamp((textX + Math.max(1, keys.length) * adv + 32) / SRC_W, 0.05, 0.98),
+            y1: clamp((heroY + 120) / SRC_H, 0.05, 0.98)
+          }
         };
       }
 
@@ -415,15 +421,22 @@
           glowThreshold: 0.36,
           flatMix: 0,
           time: t,
+          fps: Number(BEATS.fps) || 30,
           dofSamples: 256,
           subpixelStyle: isClassic ? 0 : 1,
           lightPoolStrength: isClassic ? 0.0 : 1.0,
+          lightPoolX: 0.32,
+          lightPoolY: 0.32,
+          lightPoolSigma: 0.44,
           rimStrength: isClassic ? 0.0 : 1.0,
           surfaceStrength: isClassic ? 0.0 : 1.0,
           tonemapMode: isClassic ? 0 : 1,
-          filmGrain: isClassic ? 0.02 : 0.048
+          matteGrainStrength: isClassic ? 0.0 : 1.25,
+          filmGrain: isClassic ? 0.014 : 0.026
         };
       }
+
+      var lastQaState = null;
 
       function applyCanvasSize(w, h) {
         var outW = Math.max(320, w || 1600);
@@ -446,10 +459,24 @@
         var clampedT = clamp(Number(t) || 0, 0, DURATION);
         var cursorInfo = drawTerminalFrame(clampedT);
         var params = shotAt(clampedT, cursorInfo);
+        lastQaState = { t: clampedT, cursorInfo: cursorInfo, params: params };
         window.MacroScreenEngine.renderTo(outCanvas, srcCanvas, params);
       }
 
       window.seek = seek;
+      window.getQaBounds = function (t) {
+        if (!lastQaState || Math.abs(lastQaState.t - Number(t)) > 1e-4) {
+          seek(t);
+        }
+        var st = lastQaState;
+        var enterT = BEATS.enterTime || 5.45;
+        if (st.t < enterT + 1.5) return [];
+        var srcAspect = SRC_W / Math.max(1, SRC_H);
+        var outAspect = outCanvas.width / Math.max(1, outCanvas.height);
+        var res = window.MacroScreenEngine.checkUvRect(st.cursorInfo.promptUvRect, st.params, srcAspect, outAspect, 0.02);
+        res.name = "hero_command_line";
+        return [res];
+      };
 
       window.__readyPromise = fetch("beats.json")
         .then(function (r) { return r.ok ? r.json() : DEFAULT_BEATS; })
