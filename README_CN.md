@@ -11,7 +11,7 @@
 </div>
 
 <p align="center">
-  <img src="./media/demo-promo.webp" alt="Macro Screen Film 效果展示" width="720" />
+  <img src="./media/demo-promo.webp" alt="Macro Screen Film 效果展示" width="800" />
 </p>
 <p align="center">
   <em>全片 100% 由代码直接渲染——没有 AE 工程，没有录屏，也没有实拍。</em>

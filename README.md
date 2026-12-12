@@ -11,7 +11,7 @@ Agent Skill for Claude Code, Codex & Antigravity · `4:3` / `16:9` / `9:16` / `4
 </div>
 
 <p align="center">
-  <img src="./media/demo-promo.webp" alt="Macro Screen Film Showcase" width="720" />
+  <img src="./media/demo-promo.webp" alt="Macro Screen Film Showcase" width="800" />
 </p>
 <p align="center">
   <em>100% rendered in code — no After Effects, no screen recording, no real camera.</em>
